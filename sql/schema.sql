@@ -1,0 +1,115 @@
+-- Airline course demonstration, MySQL 8.0+, utf8mb4. One flight instance per booking.
+-- Run after creating database and app user; see README.
+CREATE TABLE IF NOT EXISTS users (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ full_name VARCHAR(140) NOT NULL,
+ email VARCHAR(190) NOT NULL UNIQUE,
+ password_hash VARCHAR(180) NOT NULL,
+ role ENUM('CUSTOMER','ADMIN') NOT NULL DEFAULT 'CUSTOMER',
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS airports (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ code CHAR(3) NOT NULL UNIQUE,
+ name VARCHAR(120) NOT NULL,
+ city VARCHAR(100) NOT NULL
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS aircraft (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ registration VARCHAR(20) NOT NULL UNIQUE,
+ model VARCHAR(100) NOT NULL,
+ active BOOLEAN NOT NULL DEFAULT TRUE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS seats (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ aircraft_id INT UNSIGNED NOT NULL,
+ label VARCHAR(4) NOT NULL,
+ FOREIGN KEY(aircraft_id) REFERENCES aircraft(id) ON DELETE RESTRICT,
+ UNIQUE KEY uq_aircraft_seat(aircraft_id,label)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS flights (
+ id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ flight_number VARCHAR(12) NOT NULL UNIQUE,
+ origin_airport_id INT UNSIGNED NOT NULL,
+ destination_airport_id INT UNSIGNED NOT NULL,
+ active BOOLEAN NOT NULL DEFAULT TRUE,
+ FOREIGN KEY(origin_airport_id) REFERENCES airports(id) ON DELETE RESTRICT,
+ FOREIGN KEY(destination_airport_id) REFERENCES airports(id) ON DELETE RESTRICT,
+ INDEX idx_flight_pair(origin_airport_id,destination_airport_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS flight_instances (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ flight_id INT UNSIGNED NOT NULL,
+ aircraft_id INT UNSIGNED NOT NULL,
+ departure_at DATETIME NOT NULL,
+ arrival_at DATETIME NOT NULL,
+ status ENUM('SCHEDULED','CANCELLED') NOT NULL DEFAULT 'SCHEDULED',
+ FOREIGN KEY(flight_id) REFERENCES flights(id) ON DELETE RESTRICT,
+ FOREIGN KEY(aircraft_id) REFERENCES aircraft(id) ON DELETE RESTRICT,
+ UNIQUE KEY uq_flight_departure(flight_id,departure_at),
+ INDEX idx_departure(departure_at,status)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS fares (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ flight_instance_id BIGINT UNSIGNED NOT NULL UNIQUE,
+ base_cents INT UNSIGNED NOT NULL,
+ currency CHAR(3) NOT NULL DEFAULT 'USD',
+ FOREIGN KEY(flight_instance_id) REFERENCES flight_instances(id) ON DELETE RESTRICT,
+ CONSTRAINT chk_positive_fare CHECK(base_cents > 0)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS bookings (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ reference VARCHAR(14) NOT NULL UNIQUE,
+ user_id BIGINT UNSIGNED NOT NULL,
+ flight_instance_id BIGINT UNSIGNED NOT NULL,
+ status ENUM('CONFIRMED','CANCELLED') NOT NULL DEFAULT 'CONFIRMED',
+ total_cents INT UNSIGNED NOT NULL,
+ created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ cancelled_at TIMESTAMP NULL,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE RESTRICT,
+ FOREIGN KEY(flight_instance_id) REFERENCES flight_instances(id) ON DELETE RESTRICT,
+ INDEX idx_bookings_user(user_id,status)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS passengers (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ first_name VARCHAR(70) NOT NULL,
+ last_name VARCHAR(70) NOT NULL,
+ birth_date DATE NOT NULL
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS booking_passengers (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ booking_id BIGINT UNSIGNED NOT NULL,
+ passenger_id BIGINT UNSIGNED NOT NULL,
+ seat_id BIGINT UNSIGNED NOT NULL,
+ fare_cents INT UNSIGNED NOT NULL,
+ FOREIGN KEY(booking_id) REFERENCES bookings(id) ON DELETE RESTRICT,
+ FOREIGN KEY(passenger_id) REFERENCES passengers(id) ON DELETE RESTRICT,
+ FOREIGN KEY(seat_id) REFERENCES seats(id) ON DELETE RESTRICT,
+ UNIQUE KEY uq_booking_passenger(booking_id,passenger_id),
+ UNIQUE KEY uq_booking_seat(booking_id,seat_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS active_seat_claims (
+ flight_instance_id BIGINT UNSIGNED NOT NULL,
+ seat_id BIGINT UNSIGNED NOT NULL,
+ booking_passenger_id BIGINT UNSIGNED NOT NULL UNIQUE,
+ PRIMARY KEY(flight_instance_id,seat_id),
+ FOREIGN KEY(flight_instance_id) REFERENCES flight_instances(id) ON DELETE RESTRICT,
+ FOREIGN KEY(seat_id) REFERENCES seats(id) ON DELETE RESTRICT,
+ FOREIGN KEY(booking_passenger_id) REFERENCES booking_passengers(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS payments (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ booking_id BIGINT UNSIGNED NOT NULL UNIQUE,
+ amount_cents INT UNSIGNED NOT NULL,
+ method ENUM('DEMO_CARD','DEMO_CREDIT') NOT NULL,
+ status ENUM('SIMULATED','VOIDED') NOT NULL DEFAULT 'SIMULATED',
+ FOREIGN KEY(booking_id) REFERENCES bookings(id) ON DELETE RESTRICT
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS sessions (
+ token_hash CHAR(64) NOT NULL PRIMARY KEY,
+ user_id BIGINT UNSIGNED NOT NULL,
+ csrf_token CHAR(64) NOT NULL,
+ expires_at DATETIME NOT NULL,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+ INDEX idx_session_expiry(expires_at)
+) ENGINE=InnoDB;

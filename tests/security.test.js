@@ -1,0 +1,10 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {sqlValue,asId,sqlDate}=require('../lib/mysql');
+const {hashPassword,verifyPassword,validEmail,validName,validISODate,safePositiveInt}=require('../lib/security');
+test('UTF-8 hex SQL encoding keeps untrusted content out of SQL syntax',()=>{const sql=sqlValue("x'); DROP TABLE users; --");assert.match(sql,/^CONVERT\(0x[0-9a-f]+ USING utf8mb4\)$/);assert.doesNotMatch(sql,/DROP TABLE/);});
+test('IDs reject unsafe input',()=>{assert.throws(()=>asId('1 OR 1=1'));assert.throws(()=>asId(-1));assert.equal(asId('2'),2);});
+test('password uses random salt and verifies safely',()=>{const a=hashPassword('sample-Demo-Password-123'),b=hashPassword('sample-Demo-Password-123');assert.notEqual(a,b);assert.equal(verifyPassword('sample-Demo-Password-123',a),true);assert.equal(verifyPassword('wrong',a),false);});
+test('validates impossible dates and incomplete email',()=>{assert.equal(validISODate('2026-02-30'),false);assert.equal(validISODate('2026-12-10'),true);assert.equal(validEmail('test@example.test'),true);assert.equal(validEmail('incorrect@'),false);assert.equal(validName(' '),false);});
+test('checks bounds for booking counts',()=>{assert.equal(safePositiveInt(4,4),true);assert.equal(safePositiveInt(5,4),false);assert.equal(safePositiveInt('abc'),false);});
+test('date SQL value has safe expression',()=>{assert.match(sqlDate('2026-12-10'),/CONVERT/);assert.throws(()=>sqlDate('2026-02-30'));});
